@@ -1,0 +1,58 @@
+
+<section id="calview">
+<div class="bar"><button id="prev" aria-label="Previous month">‹</button><h2 id="month"></h2><button id="next" aria-label="Next month">›</button><button id="now">Today</button><select id="filter" aria-label="Filter by project category"></select></div>
+<div id="cal"></div>
+</section>
+<section id="projview" hidden>
+<div class="bar"><select id="feta" aria-label="Upcoming due dates"><option value="">Any due date</option><option value="over">Overdue</option><option value="3">Due in 3 days</option><option value="7">Due in 7 days</option><option value="30">Due in 30 days</option><option value="none">No due date</option></select><select id="fcat" aria-label="Category"></select><select id="fstat" aria-label="Project status"><option value="">All statuses</option><option>Pending</option><option>Discovery</option><option>In progress</option><option>On hold</option><option>Closed</option></select><select id="fedit" aria-label="Last edited"><option value="">Edited any time</option><option value="0">Edited today</option><option value="6">Edited in last 7 days</option><option value="29">Edited in last 30 days</option></select><button id="fclear">Clear filters</button><span style="margin-left:auto;display:flex;gap:8px"><button id="g">Grid</button><button id="l">List</button></span></div>
+<div id="list" class="grid"></div>
+</section>
+
+<dialog id="dlg" aria-label="Task">
+<div class="head"><div class="title-group"><h2 id="dtitle" data-e="name" tabindex="0"></h2><p id="createdDate" class="created-date"></p></div><button id="x" aria-label="Close">×</button></div>
+<div id="wrap"><div>
+<div id="view"><p id="vclient" hidden></p><div id="vmeta"></div><h3>Description</h3><div id="vbody" data-e="ed" tabindex="0"></div><button id="more">Show more</button></div>
+<div id="form">
+<label for="name">Task name</label><input id="name" maxlength="120">
+<div class="two">
+<div><label for="cat">Project Category</label><div class="combo"><input id="cat" maxlength="40" autocomplete="off" placeholder="Choose a category or type a new one"><div class="menu" hidden></div></div></div>
+<div><label for="price">Quoted price (₹)</label><input id="price" type="number" min="0" step="any"></div>
+<div><label for="duedate">Due date</label><input id="duedate" type="date"></div>
+<div><label for="pstat">Project status</label><div class="status-picker" style="position:relative"><button id="pstat" type="button" value="Pending" aria-haspopup="menu" aria-expanded="false"><span class="status-current"></span><span aria-hidden="true">▾</span></button><div id="pstatMenu" class="menu" role="menu" hidden></div></div></div>
+</div>
+
+<label>Description</label>
+<div id="tools" role="toolbar" aria-label="Formatting"><button data-c="bold" aria-label="Bold"><b>B</b></button><button data-c="italic" aria-label="Italic"><i>I</i></button><button data-c="underline" aria-label="Underline"><u>U</u></button><button data-c="insertUnorderedList">• List</button><button data-c="insertOrderedList">1. List</button><button id="addlink">Link</button><button id="addimg">Image</button><button data-c="removeFormat">Clear format</button><input type="file" id="file" accept="image/*" hidden></div>
+<div class="bar" id="linkbox" hidden><input id="url" placeholder="https://" style="flex:1;width:auto"><button id="linkok">Insert link</button></div>
+<div id="ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Description"></div>
+<div id="links"></div></div>
+<section id="fb"><hr><div class="fbh"><span>Client feedback</span><button id="splus" aria-label="Add subtask" title="Add subtask">+</button></div>
+<div class="sub-form" id="sform" hidden>
+<input id="stext" maxlength="150" placeholder="Subtask title" aria-label="Subtask title">
+<textarea id="sdesc" maxlength="3000" placeholder="Description" aria-label="Description"></textarea>
+<div class="sub-controls">
+<label class="sub-field" for="sdate"><span>Due date</span><input type="date" id="sdate" aria-label="Due date"></label>
+<label class="sub-field" for="sstat"><span>Status</span><select id="sstat" aria-label="Status"><option value="">In progress</option><option value="1">Closed</option></select></label>
+</div>
+<button id="sadd">Add subtask</button>
+</div>
+<div id="subs"></div></section>
+<p id="err" role="alert"></p>
+<div class="bar" id="foot"><button id="del">Delete</button><button id="cancel" style="margin-left:auto">Cancel</button><button id="save" class="main">Save task</button></div></div>
+<div id="side"><button id="vdel">Delete</button><div id="vlabels"></div></div></div>
+</dialog>
+
+<dialog id="shareDlg" aria-labelledby="shareTitle">
+<div class="head"><h2 id="shareTitle">Share project</h2><button id="shareClose" aria-label="Close">×</button></div>
+<p class="share-help">Enter the email address on their account. If they have not registered yet, ask them to register with this email and try again. Viewers can read the project; Editors can make changes.</p>
+<div id="shareList" aria-live="polite"></div>
+<div class="share-controls">
+<label for="shareEmail">Email address<input id="shareEmail" type="email" maxlength="254" placeholder="name@example.com" autocomplete="email"></label>
+<label for="shareRole">Access<select id="shareRole"><option value="viewer">Viewer</option><option value="editor">Editor</option></select></label>
+<button id="shareAdd" class="main">Share project</button>
+</div>
+<p id="shareErr" role="alert"></p>
+<div class="bar"><button id="shareDone" style="margin-left:auto">Done</button></div>
+</dialog>
+
+

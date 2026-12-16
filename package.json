@@ -1,0 +1,27 @@
+{
+  "name": "client-work-dashboard",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js --production",
+    "build": "vite build",
+    "preview": "node server.js --production",
+    "create-account": "node scripts/create-account.js",
+    "create-admin": "node scripts/create-account.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "dompurify": "^3.2.6",
+    "jquery": "^3.7.1",
+    "nodemailer": "^10.6.7",
+    "pg": "^8.23.1",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "sass": "^1.89.0",
+    "vite": "^6.3.5"
+  }
+}

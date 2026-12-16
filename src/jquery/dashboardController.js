@@ -1,0 +1,441 @@
+
+import DOMPurify from 'dompurify';
+import { connectTasks } from '../database/tasks.js';
+import { getById } from './dom.js';
+import { mountStatusPicker } from './statusPicker.js';
+
+export function initializeDashboard(root) {
+const document=root.ownerDocument,window=document.defaultView;
+const $=id=>getById(root,id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const clean=h=>DOMPurify.sanitize(h,{ALLOWED_TAGS:['b','strong','i','em','u','a','img','ul','ol','li','p','div','br'],ALLOWED_ATTR:['href','src','alt']});
+const money=n=>new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2}).format(n||0);
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const who=t=>(t.client||'').trim()||'No client';
+const categoryFilterKey=t=>{const c=(t.cat||'').trim();return c?'category:'+c.toLowerCase():'uncategorized'};
+const days=d=>Math.round((new Date(d+'T00:00')-new Date(iso(new Date())+'T00:00'))/864e5);
+const near=d=>days(d)>=0&&days(d)<=3;
+const mark=s=>`<span class="due" role="img" aria-label="${s}" title="${s}"></span>`;
+const due=t=>{if(t.status==='Closed')return'';if(near(t.duedate)){const n=days(t.duedate);return mark(n?`Due in ${n} day${n>1?'s':''}`:'Due today')}return(t.subs||[]).some(s=>!s.done&&near(s.date))?mark('Subtask due soon'):''};
+const HUES=[265,25,195,330,215,0,45,295,175,240];
+const nextHue=m=>HUES.find(h=>![...m.values()].includes(h))??(m.size*137)%360;
+function hues(){
+  const m=new Map(),list=tasks.filter(t=>t.cat).sort((a,b)=>a.id<b.id?-1:1);
+  for(const t of list){const k=t.cat.toLowerCase();if(t.hue!=null&&!m.has(k))m.set(k,+t.hue)}
+  for(const t of list){const k=t.cat.toLowerCase();if(!m.has(k))m.set(k,nextHue(m))}
+  return m;
+}
+const categoryHue=(c,hue)=>hue??hues().get(c.toLowerCase())??nextHue(hues());
+const tag=(c,hue)=>c?`class="tag" style="--h:${categoryHue(c,hue)}"`:'';
+const canon=v=>{v=v.trim();return tasks.find(t=>(t.cat||'').toLowerCase()===v.toLowerCase())?.cat||v};
+const SH={'Pending':45,'Discovery':265,'In progress':215,'On hold':25,'Closed':150};
+const statusOf=t=>Object.hasOwn(SH,t?.status)?t.status:'Pending';
+const stTag=t=>`class="tag" style="--h:${SH[statusOf(t)]}"`;
+const statusPicker=mountStatusPicker(root,{colors:SH,statusTag:status=>stTag({status}),escape:esc});
+const dueText=d=>d?'Due '+new Date(d+'T00:00').toLocaleDateString('en-IN',{dateStyle:'medium'}):'No due date';
+let tasks=[],month=new Date(),editing=null,filter='';
+month.setDate(1);
+const ready=connectTasks({
+  onTasks:loaded=>{tasks=loaded;render()},
+  onStatus:message=>{$('status').textContent=message},
+  onError:error=>{$('status').textContent='Task data could not be loaded: '+error.message}
+}).catch(error=>{
+  $('status').textContent='Task data could not be loaded: '+error.message;
+  throw error;
+});
+ready.catch(()=>{});
+
+function render(){
+  const names=new Map();
+  for(const t of tasks){const c=(t.cat||'').trim();names.set(categoryFilterKey(t),c||'No category')}
+  if(!names.has(filter))filter='';
+  $('filter').innerHTML='<option value="">All project categories</option>'+[...names].map(([k,n])=>`<option value="${esc(k)}">${esc(n)}</option>`).join('');
+  $('filter').value=filter;
+  
+  
+  $('month').textContent=month.toLocaleDateString('en-IN',{month:'long',year:'numeric'});
+  const y=month.getFullYear(),m=month.getMonth(),today=iso(new Date());
+  let h=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="dow">${d}</div>`).join('');
+  const lead=month.getDay(),days=new Date(y,m+1,0).getDate();
+  for(let i=0;i<Math.ceil((lead+days)/7)*7;i++){
+    const n=i-lead+1;
+    if(n<1||n>days){h+='<div class="blank"></div>';continue}
+    const d=iso(new Date(y,m,n));
+    h+=`<div class="day ${d===today?'today':''}" data-d="${d}"><button class="num" aria-label="Add task on ${d}">${n}</button><ul class="t">`+
+      tasks.filter(t=>t.date===d&&(!filter||categoryFilterKey(t)===filter)).map(t=>`<li><button ${tag(t.cat,t.hue)} data-id="${esc(t.id)}" title="${esc(who(t)+', '+(t.cat||'No label')+', '+money(t.price))}">${esc(t.name)}${due(t)}</button></li>`).join('')+'</ul></div>';
+  }
+  $('cal').innerHTML=h;
+  renderList();
+}
+
+function view(p){
+  $('calview').hidden=p;$('projview').hidden=!p;
+  $('vc').setAttribute('aria-pressed',!p);$('vp').setAttribute('aria-pressed',p);
+}
+function layout(c){
+  $('list').className=c;$('g').setAttribute('aria-pressed',c==='grid');$('l').setAttribute('aria-pressed',c==='rows');
+  try{localStorage.setItem('layout',c)}catch(e){}
+}
+function showLinks(){
+  $('links').innerHTML=[...$('ed').querySelectorAll('a[href^="http"]')].map(a=>`<div><a href="${esc(a.href)}" target="_blank" rel="noopener">${esc(a.href)}</a></div>`).join('');
+}
+let subs=[];
+function renderSubs(){
+  const readonly=editing?.accessRole==='viewer';
+  $('splus').hidden=readonly;
+  $('subs').innerHTML=[...subs].sort((a,b)=>b.date.localeCompare(a.date)).map(s=>`<details class="item" data-id="${esc(s.id)}" ${opened.has(s.id)?'open':''}><summary><span ${readonly?'':'data-subtitle title="Double-click to edit"'}>${esc(s.title||s.text||'Untitled')}</span> ${!s.done&&near(s.date)?mark('Due soon'):''}<span class="pill ${s.done?'closed':''}">${s.done?'Closed':'In progress'}</span><small>${dueText(s.date)}</small></summary>${readonly?`<div class="sub-readonly">${esc(s.desc||'')}<small>Due date: ${esc(s.date||'Not set')}</small></div>`:`<div class="sub"><textarea data-f="desc" maxlength="3000" aria-label="Description">${esc(s.desc||'')}</textarea><label class="sdue">Due date <input type="date" data-f="date" value="${esc(s.date)}"></label><select data-f="done" aria-label="Status"><option value="">In progress</option><option value="1" ${s.done?'selected':''}>Closed</option></select><button data-rm>Remove</button></div>`}<small class="sub-created">Created date ${s.createdAt?new Date(s.createdAt).toLocaleDateString('en-GB'):'not recorded'}</small></details>`).join('');
+  $('subs').querySelectorAll('.item').forEach(el=>el.ontoggle=()=>opened[el.open?'add':'delete'](el.dataset.id));
+}
+const opened=new Set();
+function addSub(){
+  const title=$('stext').value.trim(),desc=$('sdesc').value.trim();if(!title&&!desc)return;
+  subs.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),createdAt:Date.now(),date:$('sdate').value,title:title||'Untitled',desc,done:!!$('sstat').value});
+  $('stext').value=$('sdesc').value=$('sstat').value='';form(false);renderSubs();persist();
+}
+$('sadd').onclick=addSub;
+function form(show){$('sform').hidden=!show;$('splus').textContent=show?'×':'+'}
+$('splus').onclick=e=>{
+  e.preventDefault();
+  const show=$('sform').hidden;
+  form(show);
+  if(show)$('stext').focus();else $('stext').value=$('sdesc').value=$('sstat').value='';
+};
+$('stext').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();addSub()}};
+const sub=el=>subs.find(s=>s.id===el.closest('.item').dataset.id);
+let pendingSubTitleClick=null;
+function toggleSubItem(item,id){
+  item.open=!item.open;
+  opened[item.open?'add':'delete'](id);
+}
+function editSubTitle(title){
+  const item=title.closest('.item'),s=sub(title),previous=s.title||s.text||'Untitled';
+  item.open=true;opened.add(s.id);
+  const input=document.createElement('input');
+  input.className='sub-title-editor';input.value=previous;input.setAttribute('aria-label','Subtask title');
+  input.onmousedown=e=>{e.preventDefault();e.stopPropagation()};
+  input.onclick=e=>{e.preventDefault();e.stopPropagation()};
+  input.onkeydown=e=>{
+    if(e.key==='Enter'){e.preventDefault();e.stopPropagation();input.blur()}
+    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();input.dataset.cancel='true';input.blur()}
+  };
+  input.onblur=()=>{
+    if(input.dataset.cancel!=='true'){s.title=input.value.trim()||'Untitled';s.text='';persist()}
+    opened.add(s.id);renderSubs();
+  };
+  title.replaceWith(input);input.focus();input.select();
+}
+$('subs').oninput=e=>{
+  const f=e.target.dataset.f;if(!f)return;
+  const s=sub(e.target);
+  if(f==='done'){s.done=!!e.target.value;renderSubs();persist()}
+  else{
+    s[f]=e.target.value;const item=e.target.closest('.item'),head=item.querySelector('summary');
+    if(f==='date'){head.querySelector('small').textContent=dueText(s.date);head.querySelector('.due')?.remove();if(!s.done&&near(s.date))head.querySelector('span').insertAdjacentHTML('afterend',mark('Due soon'))}
+  }
+};
+$('subs').onclick=e=>{
+  const title=e.target.closest('[data-subtitle]');
+  if(title){
+    e.preventDefault();e.stopPropagation();
+    const item=title.closest('.item'),id=item.dataset.id;
+    if(pendingSubTitleClick?.id===id){
+      clearTimeout(pendingSubTitleClick.timer);pendingSubTitleClick=null;editSubTitle(title);return;
+    }
+    if(pendingSubTitleClick){
+      clearTimeout(pendingSubTitleClick.timer);
+      toggleSubItem(pendingSubTitleClick.item,pendingSubTitleClick.id);
+    }
+    const pending={item,id,timer:null};
+    pending.timer=setTimeout(()=>{
+      if(pendingSubTitleClick===pending&&item.isConnected){pendingSubTitleClick=null;toggleSubItem(item,id)}
+    },250);
+    pendingSubTitleClick=pending;return;
+  }
+  const b=e.target.closest('[data-rm]');if(b){const s=sub(b);subs=subs.filter(x=>x!==s);renderSubs();persist()}
+};
+function open(t){
+  editing=t;
+  subs=(t?.subs||[]).map(s=>({...s}));
+  $('sdate').value='';$('stext').value=$('sdesc').value=$('sstat').value='';opened.clear();form(false);renderSubs();
+  $('dtitle').textContent=t?'Edit task':'New task';
+  for(const f of['name','cat','price'])$(f).value=t?.[f]??'';
+  root.querySelectorAll('.menu').forEach(m=>m.hidden=true);
+  const created=t?.date||iso(new Date());
+  const creatorName=t?.creatorName||root.dataset.userName||'Unknown user';
+  $('createdDate').innerHTML=`Task is created by <strong>${esc(creatorName)}</strong> on ${created.split('-').reverse().join('/')}`;
+  statusPicker.set(statusOf(t));
+  $('duedate').value=t?(t.duedate||''):iso(new Date());
+  $('ed').innerHTML=clean(t?.body||'');range=null;
+  root.querySelectorAll('[data-c]').forEach(b=>b.removeAttribute('aria-pressed'));
+  $('err').textContent='';$('linkbox').hidden=true;
+  $('del').hidden=!t;$('del').textContent='Delete';
+  showLinks();$('vdel').textContent='Delete';
+  $('vdel').hidden=!t||t.accessRole!=='owner';
+  if(!$('dlg').open)$('dlg').showModal();
+  setMode(!!t);
+}
+let viewing=false,queue=Promise.resolve();
+function setMode(v){
+  viewing=v;
+  const readonly=v&&editing?.accessRole==='viewer';
+  $('form').hidden=v;$('foot').hidden=v||readonly;$('view').hidden=$('side').hidden=!v;
+  $('del').hidden=!editing||editing.accessRole!=='owner';
+  $('vdel').hidden=!editing||editing.accessRole!=='owner';
+  $('wrap').className=v?'read':'';
+  $('dtitle').textContent=v?editing.name:editing?'Edit task':'New task';
+  if(v){fill();renderSubs()}else $('name').focus();
+}
+function measure(){if($('vbody').className==='clamp')$('more').hidden=$('vbody').scrollHeight<=$('vbody').clientHeight+2}
+function linkify(el){
+  const walk=document.createTreeWalker(el,NodeFilter.SHOW_TEXT),nodes=[];
+  while(walk.nextNode())if(!walk.currentNode.parentElement.closest('a'))nodes.push(walk.currentNode);
+  for(const n of nodes){
+    const parts=n.data.split(/(https?:\/\/[^\s<>]+)/);if(parts.length<2)continue;
+    n.replaceWith(...parts.map((p,i)=>{if(!(i%2))return p;const a=document.createElement('a');a.href=a.textContent=p;return a}));
+  }
+}
+function fill(){
+  const t=editing,b=$('vbody');
+  const client=(t.client||'').trim();
+  $('vclient').hidden=!client;
+  $('vclient').textContent=client?'for '+client:'';
+  const fmt=d=>new Date(d+'T00:00').toLocaleDateString('en-IN',{dateStyle:'medium'});
+  const chip=(f,text,extra='')=>`<span data-e="${f}" tabindex="0" ${extra}>${text}</span>`;
+  const status=statusOf(t),category=t.cat||'';
+  $('vlabels').innerHTML=
+    `<div class="vlabel"><span class="vlabel-title">Project status</span><button type="button" class="vlabel-button vstatus" data-e="pstat" style="--h:${SH[status]}"><span class="vlabel-dot"></span>${esc(status)}</button></div>`+
+    `<div class="vlabel"><span class="vlabel-title">Project category</span><button type="button" class="vlabel-button vcategory" data-e="cat" ${category?`style="--h:${categoryHue(category,t.hue)}"`:''}><span class="vlabel-dot ${category?'':'empty'}"></span>${esc(category||'+ Add category')}</button></div>`;
+  $('vmeta').innerHTML=chip('price',money(t.price))+chip('duedate',t.duedate?'Due '+fmt(t.duedate)+due({duedate:t.duedate,status:t.status}):'+ Add due date');
+  b.innerHTML=clean(t.body||'')||'<p>No description yet.</p>';linkify(b);
+  b.querySelectorAll('a').forEach(a=>{a.target='_blank';a.rel='noopener'});
+  b.querySelectorAll('img').forEach(i=>i.onload=measure);
+  b.className='clamp';$('more').textContent='Show more';measure();
+}
+let sharingTask=null,projectShares=[];
+function renderShareList(){
+  $('shareList').innerHTML=projectShares.length
+    ?projectShares.map(share=>`<div class="share-entry"><span>${esc(share.username)} <small>${esc(share.role)}</small></span><button type="button" data-unshare="${esc(share.userId)}" aria-label="Remove access for ${esc(share.username)}">Remove</button></div>`).join('')
+    :'<p class="share-empty">This project has not been shared.</p>';
+}
+async function openShareDialog(task){
+  sharingTask=task;
+  $('shareEmail').value='';
+  $('shareRole').value='viewer';
+  $('shareErr').textContent='';
+  try{
+    const store=await ready;
+    projectShares=await store.getShares(sharingTask.id);
+    renderShareList();
+    $('shareDlg').showModal();
+  }catch(error){$('err').textContent='Could not load sharing settings: '+error.message}
+}
+async function addProjectShare(){
+  const email=$('shareEmail').value.trim();
+  if(!email){$('shareErr').textContent='Enter the email address for the account.';return}
+  try{
+    projectShares=await(await ready).shareByEmail(sharingTask.id,email,$('shareRole').value);
+    $('shareEmail').value='';
+    $('shareErr').textContent='Project shared successfully.';
+    renderShareList();
+  }catch(error){$('shareErr').textContent='Sharing changes were not saved: '+error.message}
+}
+$('shareClose').onclick=$('shareDone').onclick=()=>$('shareDlg').close();
+$('shareAdd').onclick=addProjectShare;
+$('shareList').onclick=e=>{
+  const button=e.target.closest('[data-unshare]');
+  if(!button||!sharingTask)return;
+  (async()=>{
+    try{
+      projectShares=await(await ready).removeShare(sharingTask.id,button.dataset.unshare);
+      $('shareErr').textContent='Project access removed.';
+      renderShareList();
+    }catch(error){$('shareErr').textContent='Access could not be removed: '+error.message}
+  })();
+};
+function persist(){
+  if(!viewing||!editing||editing.accessRole==='viewer')return;
+  const t={...editing,subs:subs.map(s=>({...s})),updated:Date.now()};
+  if(new Blob([t.body||'',JSON.stringify(t.subs)]).size>200000){$('err').textContent='This task is too large to save. Shorten a description or remove an image.';return}
+  editing=t;
+  queue=queue.then(async()=>{await(await ready).set(t);$('err').textContent=''}).catch(()=>{$('err').textContent='The change was not saved. Try again.'});
+}
+$('more').onclick=()=>{const c=$('vbody').className==='clamp';$('vbody').className=c?'':'clamp';$('more').textContent=c?'Show less':'Show more'};
+$('x').onclick=()=>$('dlg').close();
+function editField(e){
+  if(!viewing||editing?.accessRole==='viewer'||e.target.closest('a,#more')||String(getSelection()))return;
+  const el=e.target.closest('[data-e]');if(!el)return;
+  e.preventDefault();
+  const f=el.dataset.e;open(editing);setMode(false);$(f).focus();
+}
+$('dlg').addEventListener('click',editField);
+$('dlg').addEventListener('keydown',e=>{if(e.key==='Enter')editField(e)});
+function values(f){const m=new Map();for(const t of tasks){const v=(t[f]||'').trim();if(v&&!m.has(v.toLowerCase()))m.set(v.toLowerCase(),v)}return m}
+root.querySelectorAll('.combo').forEach(box=>{
+  const input=box.querySelector('input'),menu=box.querySelector('.menu'),f=input.id;
+  const show=q=>{
+    const list=[...values(f)].filter(([k])=>k.includes(q)).map(([,v])=>v).sort();
+    menu.innerHTML=list.map(v=>`<div class="opt"><button type="button" data-v="${esc(v)}"><span ${f==='cat'?tag(v):''}>${esc(v)}</span></button><button type="button" data-del="${esc(v)}" aria-label="Remove ${esc(v)}">×</button></div>`).join('')||'<p>Type to add a new one.</p>';
+    menu.hidden=false;
+  };
+  input.onfocus=input.onclick=()=>show('');
+  input.oninput=()=>show(input.value.trim().toLowerCase());
+  box.addEventListener('focusout',e=>{if(!box.contains(e.relatedTarget))menu.hidden=true});
+  input.onkeydown=e=>{if(e.key==='Escape'&&!menu.hidden){e.preventDefault();menu.hidden=true}};
+  menu.onmousedown=e=>e.preventDefault();
+  menu.onclick=async e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.v!==undefined){input.value=b.dataset.v;menu.hidden=true;return}
+    const k=b.dataset.del.toLowerCase(),hit=tasks.filter(t=>(t[f]||'').trim().toLowerCase()===k);
+    if(b.textContent==='×'){b.textContent=`Remove from ${hit.length}?`;return}
+    try{
+      const store=await ready;await queue;
+      for(const t of hit)await store.set({...t,[f]:''});
+      tasks=tasks.map(t=>hit.some(h=>h.id===t.id)?{...t,[f]:''}:t);
+      if(editing&&(editing[f]||'').trim().toLowerCase()===k)editing={...editing,[f]:''};
+      if(input.value.trim().toLowerCase()===k)input.value='';
+      render();show('');
+    }catch(x){$('err').textContent='That value was not removed. Try again.'}
+  };
+});
+
+$('subs').onchange=persist;
+
+let range=null;
+const keep=()=>{const s=getSelection();if(s.rangeCount&&$('ed').contains(s.anchorNode)){range=s.getRangeAt(0).cloneRange();marks()}};
+function marks(){root.querySelectorAll('[data-c]').forEach(b=>{if(b.dataset.c!=='removeFormat')b.setAttribute('aria-pressed',document.queryCommandState(b.dataset.c))})}
+document.addEventListener('selectionchange',keep);
+function restore(){$('ed').focus();if(range){const s=getSelection();s.removeAllRanges();s.addRange(range)}}
+root.querySelectorAll('[data-c]').forEach(b=>{b.onmousedown=e=>e.preventDefault();b.onclick=()=>{restore();document.execCommand(b.dataset.c);marks()}});
+$('addlink').onclick=()=>{$('linkbox').hidden=false;$('url').focus()};
+$('linkok').onclick=()=>{
+  let u=$('url').value.trim();if(!u)return;
+  if(!/^https?:\/\//i.test(u))u='https://'+u;
+  restore();
+  const text=String(getSelection())||u;
+  document.execCommand('insertHTML',false,`<a href="${esc(u)}">${esc(text)}</a>`);
+  $('url').value='';$('linkbox').hidden=true;showLinks();
+};
+async function addImage(f){
+  try{
+    const img=await createImageBitmap(f),k=Math.min(1,800/Math.max(img.width,img.height));
+    const c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;
+    const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+    restore();document.execCommand('insertImage',false,c.toDataURL('image/jpeg',.72));
+  }catch(e){$('err').textContent='That image could not be read. Try a JPG or PNG.'}
+}
+$('addimg').onclick=()=>$('file').click();
+$('file').onchange=e=>{if(e.target.files[0])addImage(e.target.files[0]);e.target.value=''};
+$('ed').onpaste=e=>{
+  e.preventDefault();
+  const f=[...e.clipboardData.files].find(f=>f.type.startsWith('image/'));
+  if(f)addImage(f);else document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));
+};
+$('ed').oninput=showLinks;
+
+$('save').onclick=async()=>{
+  addSub();
+  const name=$('name').value.trim(),date=editing?.date||iso(new Date()),body=clean($('ed').innerHTML);
+  if(!name){$('err').textContent='Enter a task name.';return}
+  if(new Blob([body,JSON.stringify(subs)]).size>200000){$('err').textContent='The description is too large. Remove an image and save again.';return}
+  const t={id:editing?.id||Date.now().toString(36)+Math.random().toString(36).slice(2,7),name,date,body,client:editing?.client||'',cat:canon($('cat').value),price:+$('price').value||0,updated:Date.now(),subs,duedate:$('duedate').value,status:$('pstat').value};
+  const known=hues();t.hue=known.get(t.cat.toLowerCase())??nextHue(known);
+  $('save').disabled=true;
+  try{
+    await(await ready).set(t);
+    month=new Date(date+'T00:00');month.setDate(1);
+    open(tasks.find(saved=>saved.id===t.id)||t);render();
+  }catch(e){$('err').textContent='The task was not saved. Check your connection and edit access, then try again.'}
+  $('save').disabled=false;
+};
+$('del').onclick=$('vdel').onclick=async e=>{
+  const b=e.currentTarget;
+  if(editing?.accessRole!=='owner')return;
+  if(b.textContent==='Delete'){b.textContent='Confirm delete';return}
+  try{await queue;await(await ready).del(editing.id);$('dlg').close();render()}catch(e){$('err').textContent='The task was not deleted. Try again.'}
+};
+$('cancel').onclick=()=>editing?open(editing):$('dlg').close();
+$('new').onclick=()=>open(null);
+$('cal').onclick=e=>{
+  const b=e.target.closest('[data-id]'),d=e.target.closest('[data-d]');
+  if(b)open(tasks.find(t=>t.id===b.dataset.id));else if(d)open(null);
+};
+$('list').onclick=e=>{
+  const toggle=e.target.closest('[data-project-menu-toggle]');
+  if(toggle){
+    const menu=toggle.parentElement.querySelector('.project-menu');
+    const show=menu.hidden;
+    closeProjectMenus();
+    menu.hidden=!show;
+    toggle.setAttribute('aria-expanded',show);
+    return;
+  }
+  const share=e.target.closest('[data-share-project]');
+  if(share){
+    const task=tasks.find(t=>t.id===share.dataset.shareProject);
+    closeProjectMenus();
+    if(task)openShareDialog(task);
+    return;
+  }
+  const b=e.target.closest('[data-p]');
+  if(b)open(tasks.find(t=>t.id===b.dataset.p));
+};
+function closeProjectMenus(){
+  root.querySelectorAll('.project-actions').forEach(actions=>{
+    const menu=actions.querySelector('.project-menu'),button=actions.querySelector('[data-project-menu-toggle]');
+    if(menu)menu.hidden=true;
+    if(button)button.setAttribute('aria-expanded','false');
+  });
+}
+root.addEventListener('click',e=>{
+  if(!e.target.closest('[data-project-menu-toggle],.project-menu'))closeProjectMenus();
+});
+function renderList(){
+  const sel=$('fcat').value,cats=values('cat');
+  $('fcat').innerHTML='<option value="">All categories</option>'+[...cats].map(([k,v])=>`<option value="${esc(k)}">${esc(v)}</option>`).join('');
+  $('fcat').value=cats.has(sel)?sel:'';
+  const eta=$('feta').value,cat=$('fcat').value,stat=$('fstat').value,ed=$('fedit').value;
+  const fit=d=>{const n=days(d);return eta==='over'?n<0:n>=0&&n<=+eta};
+  const rows=tasks.map(t=>{
+    let hits=[];
+    if(eta&&eta!=='none'&&statusOf(t)!=='Closed')hits=[{title:'Project',date:t.duedate},...(t.subs||[]).filter(s=>!s.done).map(s=>({title:s.title||s.text||'Subtask',date:s.date}))].filter(x=>x.date&&fit(x.date)).sort((a,b)=>a.date.localeCompare(b.date));
+    return{t,hits};
+  }).filter(({t,hits})=>(!eta||(eta==='none'?!t.duedate:hits.length))&&(!cat||(t.cat||'').toLowerCase()===cat)&&(!stat||statusOf(t)===stat)&&(ed===''||days(iso(new Date(t.updated)))>=-ed))
+  .sort((a,b)=>a.hits.length&&b.hits.length?a.hits[0].date.localeCompare(b.hits[0].date):b.t.updated-a.t.updated);
+  $('list').innerHTML=rows.map(({t,hits})=>`<article class="p"><button class="p-main" data-p="${esc(t.id)}"><h2>${esc(t.name)} ${due(t)}</h2><span>${esc(who(t))}</span><span><span ${stTag(t)}>${statusOf(t)}</span>${cat?` <span ${tag(t.cat)}>${esc(t.cat)}</span>`:''}</span><strong class="p-price"><span class="price-dot" aria-hidden="true"></span>${money(t.price)}</strong><span class="pdate">Task is created by <strong>${esc(t.creatorName||'Unknown user')}</strong> on ${new Date(t.date+'T00:00').toLocaleDateString('en-GB')}</span>${hits.map(x=>`<span class="pdate">${esc(x.title)}: ${dueText(x.date)}</span>`).join('')}${eta==='none'?'<span class="pdate">No due date</span>':''}${ed!==''?`<span class="pdate">Edited ${new Date(t.updated).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})}</span>`:''}</button>${t.accessRole==='owner'?`<div class="project-actions"><button type="button" class="project-menu-toggle" data-project-menu-toggle="${esc(t.id)}" aria-label="More options for ${esc(t.name)}" aria-haspopup="menu" aria-expanded="false" title="More options">⋯</button><div class="project-menu" role="menu" hidden><button type="button" role="menuitem" data-share-project="${esc(t.id)}">Share project</button></div></div>`:''}</article>`).join('')||(tasks.length?'<p>No projects match these filters.</p>':'<p>No projects yet. Add a task to start one.</p>');
+}
+['feta','fcat','fstat','fedit'].forEach(id=>$(id).onchange=renderList);
+$('fclear').onclick=()=>{for(const id of['feta','fcat','fstat','fedit'])$(id).value='';renderList()};
+$('filter').onchange=e=>{filter=e.target.value;render()};
+$('prev').onclick=()=>{month.setMonth(month.getMonth()-1);render()};
+$('next').onclick=()=>{month.setMonth(month.getMonth()+1);render()};
+$('now').onclick=()=>{month=new Date();month.setDate(1);render()};
+$('vc').onclick=()=>view(false);$('vp').onclick=()=>view(true);
+$('g').onclick=()=>layout('grid');$('l').onclick=()=>layout('rows');
+const themeRoot=document.documentElement,sys=window.matchMedia('(prefers-color-scheme: dark)');
+let mode;try{mode=localStorage.getItem('theme')}catch(e){}
+function paint(){
+  const dark=themeRoot.dataset.theme?themeRoot.dataset.theme==='dark':sys.matches;
+  $('day').setAttribute('aria-pressed',!dark);$('night').setAttribute('aria-pressed',dark);
+}
+function theme(v){
+  mode=v;
+  if(v==='light'||v==='dark')themeRoot.dataset.theme=v;else delete themeRoot.dataset.theme;
+  try{localStorage.setItem('theme',v)}catch(e){}
+  paint();
+}
+$('day').onclick=()=>theme(mode==='light'?'system':'light');
+$('night').onclick=()=>theme(mode==='dark'?'system':'dark');
+sys.addEventListener('change',paint);
+const themeObserver=new MutationObserver(paint);
+themeObserver.observe(themeRoot,{attributeFilter:['data-theme']});
+if(mode==='light'||mode==='dark')theme(mode);else paint();
+let saved;try{saved=localStorage.getItem('layout')}catch(e){}
+view(false);layout(saved==='rows'?'rows':'grid');render();
+return()=>{
+  document.removeEventListener('selectionchange',keep);
+  sys.removeEventListener('change',paint);
+  themeObserver.disconnect();
+  statusPicker.destroy();
+  ready.then(store=>store.unsubscribe?.()).catch(()=>{});
+};
+}

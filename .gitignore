@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env*
+npm-debug.log*
+/database/tasks.json
+/database/users.json
+/database/shares.json
+/database/security.json
