@@ -17,7 +17,7 @@
 <div class="two">
 <div><label for="cat">Project Category</label><div class="combo"><input id="cat" maxlength="40" autocomplete="off" placeholder="Choose a category or type a new one"><div class="menu" hidden></div></div></div>
 <div><label for="price">Quoted price (₹)</label><input id="price" type="number" min="0" step="any"></div>
-<div><label for="duedate">Due date</label><input id="duedate" type="date"></div>
+<div><label for="duedate">Due date</label><span class="date-field empty"><input id="duedate" type="date" lang="en-GB"><span class="date-display" aria-hidden="true">dd/mm/yyyy</span></span></div>
 <div><label for="pstat">Project status</label><div class="status-picker" style="position:relative"><button id="pstat" type="button" value="Pending" aria-haspopup="menu" aria-expanded="false"><span class="status-current"></span><span aria-hidden="true">▾</span></button><div id="pstatMenu" class="menu" role="menu" hidden></div></div></div>
 </div>
 
@@ -26,20 +26,20 @@
 <div class="bar" id="linkbox" hidden><input id="url" placeholder="https://" style="flex:1;width:auto"><button id="linkok">Insert link</button></div>
 <div id="ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Description"></div>
 <div id="links"></div></div>
-<section id="fb"><hr><div class="fbh"><span>Client feedback</span><button id="splus" aria-label="Add subtask" title="Add subtask">+</button></div>
+<section id="fb"><hr id="sub-divider" hidden>
 <div class="sub-form" id="sform" hidden>
 <input id="stext" maxlength="150" placeholder="Subtask title" aria-label="Subtask title">
 <textarea id="sdesc" maxlength="3000" placeholder="Description" aria-label="Description"></textarea>
 <div class="sub-controls">
-<label class="sub-field" for="sdate"><span>Due date</span><input type="date" id="sdate" aria-label="Due date"></label>
+<label class="sub-field" for="sdate"><span>Due date</span><span class="date-field empty"><input type="date" id="sdate" lang="en-GB" aria-label="Due date"><span class="date-display" aria-hidden="true">dd/mm/yyyy</span></span></label>
 <label class="sub-field" for="sstat"><span>Status</span><select id="sstat" aria-label="Status"><option value="">In progress</option><option value="1">Closed</option></select></label>
+<button id="sadd" class="save" type="button">Save</button>
 </div>
-<button id="sadd">Add subtask</button>
 </div>
 <div id="subs"></div></section>
 <p id="err" role="alert"></p>
-<div class="bar" id="foot"><button id="del">Delete</button><button id="cancel" style="margin-left:auto">Cancel</button><button id="save" class="main">Save task</button></div></div>
-<div id="side"><button id="vdel">Delete</button><div id="vlabels"></div></div></div>
+<div class="bar" id="foot"><button id="del">Delete</button><button id="cancel" style="margin-left:auto">Cancel</button><button id="save" class="main save">Save task</button></div></div>
+<div id="side"><button id="vdel">Delete</button><div id="vlabels"></div><div class="fbh" id="fbh"><button id="splus" aria-label="Toggle client feedback subtasks" title="Client feedback"><span class="feedback-icon" aria-hidden="true">+</span><span>Client feedback</span></button></div></div></div>
 </dialog>
 
 <dialog id="shareDlg" aria-labelledby="shareTitle">

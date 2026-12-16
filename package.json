@@ -4,12 +4,12 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "node server.js",
-    "start": "node server.js --production",
+    "dev": "node --env-file-if-exists=.env server.js",
+    "start": "node --env-file-if-exists=.env server.js --production",
     "build": "vite build",
-    "preview": "node server.js --production",
-    "create-account": "node scripts/create-account.js",
-    "create-admin": "node scripts/create-account.js",
+    "preview": "node --env-file-if-exists=.env server.js --production",
+    "create-account": "node --env-file-if-exists=.env scripts/create-account.js",
+    "create-admin": "node --env-file-if-exists=.env scripts/create-account.js",
     "test": "node --test"
   },
   "dependencies": {

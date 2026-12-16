@@ -104,10 +104,10 @@ export default function DashboardLayout({ children, rootRef, user, onLogout, onU
   return (
     <div className="app-shell" ref={rootRef} data-user-id={user.id} data-user-name={user.name || user.username}>
       <aside className="sidebar" aria-label="Dashboard sidebar">
-        <div className="sidebar-brand">
+        <a href="/" className="sidebar-brand" aria-label="Workspace home">
           <img src={dashboardMark} alt="" />
           <span className="nav-label">Workspace</span>
-        </div>
+        </a>
         <nav className="sidebar-nav" aria-label="Main views">
           <button id="vc" className="nav-button" type="button" aria-label="Calendar" title="Calendar" aria-pressed="true">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M16 3v4M8 3v4M3 10h18" /></svg>
@@ -127,7 +127,6 @@ export default function DashboardLayout({ children, rootRef, user, onLogout, onU
             <span className="account-avatar" aria-hidden="true">{user.username.slice(0, 1).toUpperCase()}</span>
             <span className="account-details">
               <strong>{user.name || user.username}</strong>
-              <small>{user.role}</small>
             </span>
           </div>
           <button id="profile" type="button" aria-label="Edit profile" title="Edit profile" onClick={openProfile}>
@@ -143,8 +142,7 @@ export default function DashboardLayout({ children, rootRef, user, onLogout, onU
       <main className="app-main">
         <header className="app-header">
           <div className="app-heading">
-            <h1>Client work</h1>
-            <p id="status" role="status">Loading saved tasks…</p>
+            <div id="reminders" className="reminders" aria-live="polite" hidden></div>
           </div>
           <div className="header-actions">
             <button id="new" className="main" type="button">Add task</button>
@@ -186,7 +184,7 @@ export default function DashboardLayout({ children, rootRef, user, onLogout, onU
           {profileError && <p className="auth-error" role="alert">{profileError}</p>}
           <div className="profile-actions">
             <button type="button" onClick={() => profileDialog.current?.close()}>Cancel</button>
-            <button className="main" type="submit" disabled={profileBusy}>{profileBusy ? 'Saving…' : 'Save changes'}</button>
+            <button className="main save" type="submit" disabled={profileBusy}>{profileBusy ? 'Saving…' : 'Save changes'}</button>
           </div>
         </form>
       </dialog>

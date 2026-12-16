@@ -15,8 +15,18 @@ const who=t=>(t.client||'').trim()||'No client';
 const categoryFilterKey=t=>{const c=(t.cat||'').trim();return c?'category:'+c.toLowerCase():'uncategorized'};
 const days=d=>Math.round((new Date(d+'T00:00')-new Date(iso(new Date())+'T00:00'))/864e5);
 const near=d=>days(d)>=0&&days(d)<=3;
-const mark=s=>`<span class="due" role="img" aria-label="${s}" title="${s}"></span>`;
-const due=t=>{if(t.status==='Closed')return'';if(near(t.duedate)){const n=days(t.duedate);return mark(n?`Due in ${n} day${n>1?'s':''}`:'Due today')}return(t.subs||[]).some(s=>!s.done&&near(s.date))?mark('Subtask due soon'):''};
+const reminderText=(task,item)=>{
+  const n=days(item.date),when=n<0?`overdue (due ${-n} day${n<-1?'s':''} ago)`:n===0?'due today':`due in ${n} day${n===1?'':'s'}`;
+  return item.type==='project'?`${task.name} project ${n<0?'is ':''}${when}`:`${task.name} project has ${item.title} ${when}`;
+};
+const mark=(s,overdue=false)=>`<span class="due${overdue?' overdue':''}" role="img" aria-label="${s}" title="${s}"></span>`;
+const due=t=>{
+  if(t.status==='Closed')return'';
+  if(t.duedate&&days(t.duedate)<0)return mark('Project overdue',true);
+  if((t.subs||[]).some(s=>!s.done&&s.date&&days(s.date)<0))return mark('Subtask overdue',true);
+  if(near(t.duedate)){const n=days(t.duedate);return mark(n?`Due in ${n} day${n>1?'s':''}`:'Due today')}
+  return(t.subs||[]).some(s=>!s.done&&near(s.date))?mark('Subtask due soon'):'';
+};
 const HUES=[265,25,195,330,215,0,45,295,175,240];
 const nextHue=m=>HUES.find(h=>![...m.values()].includes(h))??(m.size*137)%360;
 function hues(){
@@ -33,19 +43,84 @@ const statusOf=t=>Object.hasOwn(SH,t?.status)?t.status:'Pending';
 const stTag=t=>`class="tag" style="--h:${SH[statusOf(t)]}"`;
 const statusPicker=mountStatusPicker(root,{colors:SH,statusTag:status=>stTag({status}),escape:esc});
 const dueText=d=>d?'Due '+new Date(d+'T00:00').toLocaleDateString('en-IN',{dateStyle:'medium'}):'No due date';
-let tasks=[],month=new Date(),editing=null,filter='';
+let tasks=[],month=new Date(),editing=null,filter='',reminderItems=[],reminderIndex=0,reminderSignature='',reminderTimer=null,reminderTransitionTimer=null;
 month.setDate(1);
+const dateDisplay=value=>value?`${value.slice(8,10)}/${value.slice(5,7)}/${value.slice(0,4)}`:'dd/mm/yyyy';
+function setDateField(input,value){
+  input.value=value||'';
+  const field=input.closest('.date-field');
+  if(field){
+    field.classList.toggle('empty',!input.value);
+    field.querySelector('.date-display').textContent=dateDisplay(input.value);
+  }
+}
+function syncDateField(event){
+  if(event.target.matches('.date-field input[type="date"]')){
+    const field=event.target.closest('.date-field');
+    field.classList.toggle('empty',!event.target.value);
+    field.querySelector('.date-display').textContent=dateDisplay(event.target.value);
+  }
+}
+root.addEventListener('input',syncDateField);
+root.addEventListener('change',syncDateField);
+function reminderButton(item,next=false){
+  const text=reminderText(item.task,item),overdue=days(item.date)<0;
+  return `<button type="button" class="reminder" data-reminder-id="${esc(item.task.id)}" aria-label="${esc(text)}"${next?' aria-hidden="true" tabindex="-1"':''}><svg class="reminder-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2Zm6-6v-5a6 6 0 0 0-4.5-5.82V4a1.5 1.5 0 0 0-3 0v1.18A6 6 0 0 0 6 11v5l-2 2v1h16v-1l-2-2Z"/></svg>${overdue?mark('Overdue',true):''}<span class="reminder-date ${overdue?'overdue':''}">${esc(text)}</span></button>`;
+}
+function showReminder(){
+  const current=reminderItems[reminderIndex];
+  const next=reminderItems[(reminderIndex+1)%reminderItems.length];
+  $('reminders').hidden=false;
+  $('reminders').innerHTML=reminderItems.length>1
+    ?`<div class="reminder-track">${reminderButton(current)}${reminderButton(next,true)}</div>`
+    :reminderButton(current);
+}
+function advanceReminder(){
+  const track=$('reminders').querySelector('.reminder-track');
+  if(!track)return;
+  track.classList.add('scrolling');
+  const duration=window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:600;
+  reminderTransitionTimer=window.setTimeout(()=>{
+    reminderIndex=(reminderIndex+1)%reminderItems.length;
+    reminderTransitionTimer=null;
+    showReminder();
+  },duration);
+}
+function updateReminders(items){
+  const signature=JSON.stringify(items.map(({task,type,title,date})=>[task.id,task.name,type,title,date]));
+  reminderItems=items;
+  if(signature===reminderSignature)return;
+  reminderSignature=signature;
+  reminderIndex=0;
+  if(reminderTimer!==null){window.clearInterval(reminderTimer);reminderTimer=null}
+  if(reminderTransitionTimer!==null){window.clearTimeout(reminderTransitionTimer);reminderTransitionTimer=null}
+  if(!items.length){
+    $('reminders').innerHTML='';
+    $('reminders').hidden=true;
+    return;
+  }
+  showReminder();
+  if(items.length>1)reminderTimer=window.setInterval(advanceReminder,6000);
+}
 const ready=connectTasks({
-  onTasks:loaded=>{tasks=loaded;render()},
-  onStatus:message=>{$('status').textContent=message},
-  onError:error=>{$('status').textContent='Task data could not be loaded: '+error.message}
+  onTasks:loaded=>{tasks=loaded;render()}
 }).catch(error=>{
-  $('status').textContent='Task data could not be loaded: '+error.message;
+  console.error('Task data could not be loaded.',error);
   throw error;
 });
 ready.catch(()=>{});
 
 function render(){
+  const reminders=tasks.flatMap(task=>{
+    if(statusOf(task)==='Closed')return [];
+    const dueItems=[
+      ...(task.duedate?[{type:'project',date:task.duedate}]:[]),
+      ...(task.subs||[]).filter(item=>!item.done&&item.date).map(item=>({type:'subtask',title:item.title||item.text||'Subtask',date:item.date}))
+    ];
+    return dueItems.filter(item=>days(item.date)<=7).map(item=>({...item,task}));
+  }).sort((a,b)=>a.date.localeCompare(b.date)||a.task.name.localeCompare(b.task.name));
+  updateReminders(reminders);
+
   const names=new Map();
   for(const t of tasks){const c=(t.cat||'').trim();names.set(categoryFilterKey(t),c||'No category')}
   if(!names.has(filter))filter='';
@@ -56,10 +131,10 @@ function render(){
   $('month').textContent=month.toLocaleDateString('en-IN',{month:'long',year:'numeric'});
   const y=month.getFullYear(),m=month.getMonth(),today=iso(new Date());
   let h=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>`<div class="dow">${d}</div>`).join('');
-  const lead=month.getDay(),days=new Date(y,m+1,0).getDate();
-  for(let i=0;i<Math.ceil((lead+days)/7)*7;i++){
+  const lead=month.getDay(),daysInMonth=new Date(y,m+1,0).getDate();
+  for(let i=0;i<Math.ceil((lead+daysInMonth)/7)*7;i++){
     const n=i-lead+1;
-    if(n<1||n>days){h+='<div class="blank"></div>';continue}
+    if(n<1||n>daysInMonth){h+='<div class="blank"></div>';continue}
     const d=iso(new Date(y,m,n));
     h+=`<div class="day ${d===today?'today':''}" data-d="${d}"><button class="num" aria-label="Add task on ${d}">${n}</button><ul class="t">`+
       tasks.filter(t=>t.date===d&&(!filter||categoryFilterKey(t)===filter)).map(t=>`<li><button ${tag(t.cat,t.hue)} data-id="${esc(t.id)}" title="${esc(who(t)+', '+(t.cat||'No label')+', '+money(t.price))}">${esc(t.name)}${due(t)}</button></li>`).join('')+'</ul></div>';
@@ -83,7 +158,8 @@ let subs=[];
 function renderSubs(){
   const readonly=editing?.accessRole==='viewer';
   $('splus').hidden=readonly;
-  $('subs').innerHTML=[...subs].sort((a,b)=>b.date.localeCompare(a.date)).map(s=>`<details class="item" data-id="${esc(s.id)}" ${opened.has(s.id)?'open':''}><summary><span ${readonly?'':'data-subtitle title="Double-click to edit"'}>${esc(s.title||s.text||'Untitled')}</span> ${!s.done&&near(s.date)?mark('Due soon'):''}<span class="pill ${s.done?'closed':''}">${s.done?'Closed':'In progress'}</span><small>${dueText(s.date)}</small></summary>${readonly?`<div class="sub-readonly">${esc(s.desc||'')}<small>Due date: ${esc(s.date||'Not set')}</small></div>`:`<div class="sub"><textarea data-f="desc" maxlength="3000" aria-label="Description">${esc(s.desc||'')}</textarea><label class="sdue">Due date <input type="date" data-f="date" value="${esc(s.date)}"></label><select data-f="done" aria-label="Status"><option value="">In progress</option><option value="1" ${s.done?'selected':''}>Closed</option></select><button data-rm>Remove</button></div>`}<small class="sub-created">Created date ${s.createdAt?new Date(s.createdAt).toLocaleDateString('en-GB'):'not recorded'}</small></details>`).join('');
+  $('sub-divider').hidden=!subs.length;
+  $('subs').innerHTML=[...subs].sort((a,b)=>b.date.localeCompare(a.date)).map(s=>`<details class="item" data-id="${esc(s.id)}" ${opened.has(s.id)?'open':''}><summary><span ${readonly?'':'data-subtitle title="Double-click to edit"'}>${esc(s.title||s.text||'Untitled')}</span> ${!s.done&&s.date&&days(s.date)<0?mark('Subtask overdue',true):!s.done&&near(s.date)?mark('Due soon'):''}<span class="pill ${s.done?'closed':''}">${s.done?'Closed':'In progress'}</span><small>${dueText(s.date)}</small></summary>${readonly?`<div class="sub-readonly">${esc(s.desc||'')}<small>Due date: ${esc(s.date||'Not set')}</small></div>`:`<div class="sub"><textarea data-f="desc" maxlength="3000" aria-label="Description">${esc(s.desc||'')}</textarea><label class="sdue">Due date <span class="date-field ${s.date?'':'empty'}"><input type="date" lang="en-GB" data-f="date" value="${esc(s.date)}"><span class="date-display" aria-hidden="true">${dateDisplay(s.date)}</span></span></label><select data-f="done" aria-label="Status"><option value="">In progress</option><option value="1" ${s.done?'selected':''}>Closed</option></select><button data-rm>Remove</button></div>`}<small class="sub-created">Created date ${s.createdAt?new Date(s.createdAt).toLocaleDateString('en-GB'):'not recorded'}</small></details>`).join('');
   $('subs').querySelectorAll('.item').forEach(el=>el.ontoggle=()=>opened[el.open?'add':'delete'](el.dataset.id));
 }
 const opened=new Set();
@@ -93,7 +169,7 @@ function addSub(){
   $('stext').value=$('sdesc').value=$('sstat').value='';form(false);renderSubs();persist();
 }
 $('sadd').onclick=addSub;
-function form(show){$('sform').hidden=!show;$('splus').textContent=show?'×':'+'}
+function form(show){$('sform').hidden=!show;$('splus').querySelector('.feedback-icon').textContent=show?'×':'+'}
 $('splus').onclick=e=>{
   e.preventDefault();
   const show=$('sform').hidden;
@@ -130,7 +206,7 @@ $('subs').oninput=e=>{
   if(f==='done'){s.done=!!e.target.value;renderSubs();persist()}
   else{
     s[f]=e.target.value;const item=e.target.closest('.item'),head=item.querySelector('summary');
-    if(f==='date'){head.querySelector('small').textContent=dueText(s.date);head.querySelector('.due')?.remove();if(!s.done&&near(s.date))head.querySelector('span').insertAdjacentHTML('afterend',mark('Due soon'))}
+    if(f==='date'){head.querySelector('small').textContent=dueText(s.date);head.querySelector('.due')?.remove();if(!s.done&&s.date&&days(s.date)<0)head.querySelector('span').insertAdjacentHTML('afterend',mark('Subtask overdue',true));else if(!s.done&&near(s.date))head.querySelector('span').insertAdjacentHTML('afterend',mark('Due soon'))}
   }
 };
 $('subs').onclick=e=>{
@@ -156,7 +232,7 @@ $('subs').onclick=e=>{
 function open(t){
   editing=t;
   subs=(t?.subs||[]).map(s=>({...s}));
-  $('sdate').value='';$('stext').value=$('sdesc').value=$('sstat').value='';opened.clear();form(false);renderSubs();
+  setDateField($('sdate'),'');$('stext').value=$('sdesc').value=$('sstat').value='';opened.clear();form(false);renderSubs();
   $('dtitle').textContent=t?'Edit task':'New task';
   for(const f of['name','cat','price'])$(f).value=t?.[f]??'';
   root.querySelectorAll('.menu').forEach(m=>m.hidden=true);
@@ -164,7 +240,7 @@ function open(t){
   const creatorName=t?.creatorName||root.dataset.userName||'Unknown user';
   $('createdDate').innerHTML=`Task is created by <strong>${esc(creatorName)}</strong> on ${created.split('-').reverse().join('/')}`;
   statusPicker.set(statusOf(t));
-  $('duedate').value=t?(t.duedate||''):iso(new Date());
+  setDateField($('duedate'),t?(t.duedate||''):iso(new Date()));
   $('ed').innerHTML=clean(t?.body||'');range=null;
   root.querySelectorAll('[data-c]').forEach(b=>b.removeAttribute('aria-pressed'));
   $('err').textContent='';$('linkbox').hidden=true;
@@ -179,6 +255,7 @@ function setMode(v){
   viewing=v;
   const readonly=v&&editing?.accessRole==='viewer';
   $('form').hidden=v;$('foot').hidden=v||readonly;$('view').hidden=$('side').hidden=!v;
+  if(v)$('side').append($('fbh'));else $('fb').insertBefore($('fbh'),$('sform'));
   $('del').hidden=!editing||editing.accessRole!=='owner';
   $('vdel').hidden=!editing||editing.accessRole!=='owner';
   $('wrap').className=v?'read':'';
@@ -204,8 +281,8 @@ function fill(){
   const status=statusOf(t),category=t.cat||'';
   $('vlabels').innerHTML=
     `<div class="vlabel"><span class="vlabel-title">Project status</span><button type="button" class="vlabel-button vstatus" data-e="pstat" style="--h:${SH[status]}"><span class="vlabel-dot"></span>${esc(status)}</button></div>`+
-    `<div class="vlabel"><span class="vlabel-title">Project category</span><button type="button" class="vlabel-button vcategory" data-e="cat" ${category?`style="--h:${categoryHue(category,t.hue)}"`:''}><span class="vlabel-dot ${category?'':'empty'}"></span>${esc(category||'+ Add category')}</button></div>`;
-  $('vmeta').innerHTML=chip('price',money(t.price))+chip('duedate',t.duedate?'Due '+fmt(t.duedate)+due({duedate:t.duedate,status:t.status}):'+ Add due date');
+    `<div class="vlabel"><span class="vlabel-title">Project category</span><button type="button" class="vlabel-button vcategory" data-e="cat" ${category?`style="--h:${categoryHue(category,t.hue)}"`:''}>${esc(category||'+ Add category')}</button></div>`;
+  $('vmeta').innerHTML=chip('price',money(t.price),'class="price-pill"')+chip('duedate',t.duedate?'Due '+fmt(t.duedate)+due({duedate:t.duedate,status:t.status}):'+ Add due date');
   b.innerHTML=clean(t.body||'')||'<p>No description yet.</p>';linkify(b);
   b.querySelectorAll('a').forEach(a=>{a.target='_blank';a.rel='noopener'});
   b.querySelectorAll('img').forEach(i=>i.onload=measure);
@@ -355,6 +432,10 @@ $('del').onclick=$('vdel').onclick=async e=>{
 };
 $('cancel').onclick=()=>editing?open(editing):$('dlg').close();
 $('new').onclick=()=>open(null);
+$('reminders').onclick=e=>{
+  const button=e.target.closest('[data-reminder-id]');
+  if(button){const task=tasks.find(item=>item.id===button.dataset.reminderId);if(task)open(task)}
+};
 $('cal').onclick=e=>{
   const b=e.target.closest('[data-id]'),d=e.target.closest('[data-d]');
   if(b)open(tasks.find(t=>t.id===b.dataset.id));else if(d)open(null);
@@ -401,7 +482,7 @@ function renderList(){
     return{t,hits};
   }).filter(({t,hits})=>(!eta||(eta==='none'?!t.duedate:hits.length))&&(!cat||(t.cat||'').toLowerCase()===cat)&&(!stat||statusOf(t)===stat)&&(ed===''||days(iso(new Date(t.updated)))>=-ed))
   .sort((a,b)=>a.hits.length&&b.hits.length?a.hits[0].date.localeCompare(b.hits[0].date):b.t.updated-a.t.updated);
-  $('list').innerHTML=rows.map(({t,hits})=>`<article class="p"><button class="p-main" data-p="${esc(t.id)}"><h2>${esc(t.name)} ${due(t)}</h2><span>${esc(who(t))}</span><span><span ${stTag(t)}>${statusOf(t)}</span>${cat?` <span ${tag(t.cat)}>${esc(t.cat)}</span>`:''}</span><strong class="p-price"><span class="price-dot" aria-hidden="true"></span>${money(t.price)}</strong><span class="pdate">Task is created by <strong>${esc(t.creatorName||'Unknown user')}</strong> on ${new Date(t.date+'T00:00').toLocaleDateString('en-GB')}</span>${hits.map(x=>`<span class="pdate">${esc(x.title)}: ${dueText(x.date)}</span>`).join('')}${eta==='none'?'<span class="pdate">No due date</span>':''}${ed!==''?`<span class="pdate">Edited ${new Date(t.updated).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})}</span>`:''}</button>${t.accessRole==='owner'?`<div class="project-actions"><button type="button" class="project-menu-toggle" data-project-menu-toggle="${esc(t.id)}" aria-label="More options for ${esc(t.name)}" aria-haspopup="menu" aria-expanded="false" title="More options">⋯</button><div class="project-menu" role="menu" hidden><button type="button" role="menuitem" data-share-project="${esc(t.id)}">Share project</button></div></div>`:''}</article>`).join('')||(tasks.length?'<p>No projects match these filters.</p>':'<p>No projects yet. Add a task to start one.</p>');
+  $('list').innerHTML=rows.map(({t,hits})=>`<article class="p"><button class="p-main" data-p="${esc(t.id)}"><h2>${esc(t.name)} ${due(t)}</h2><span><span ${stTag(t)}>${statusOf(t)}</span>${cat?` <span ${tag(t.cat)}>${esc(t.cat)}</span>`:''}</span><strong class="p-price price-pill">${money(t.price)}</strong><span class="pdate">Task is created by <strong>${esc(t.creatorName||'Unknown user')}</strong> on ${new Date(t.date+'T00:00').toLocaleDateString('en-GB')}</span>${hits.map(x=>`<span class="pdate">${esc(x.title)}: ${dueText(x.date)}</span>`).join('')}${eta==='none'?'<span class="pdate">No due date</span>':''}${ed!==''?`<span class="pdate">Edited ${new Date(t.updated).toLocaleString('en-IN',{dateStyle:'medium',timeStyle:'short'})}</span>`:''}</button>${t.accessRole==='owner'?`<div class="project-actions"><button type="button" class="project-menu-toggle" data-project-menu-toggle="${esc(t.id)}" aria-label="More options for ${esc(t.name)}" aria-haspopup="menu" aria-expanded="false" title="More options">⋯</button><div class="project-menu" role="menu" hidden><button type="button" role="menuitem" data-share-project="${esc(t.id)}">Share project</button></div></div>`:''}</article>`).join('')||(tasks.length?'<p>No projects match these filters.</p>':'<p>No projects.</p>');
 }
 ['feta','fcat','fstat','fedit'].forEach(id=>$(id).onchange=renderList);
 $('fclear').onclick=()=>{for(const id of['feta','fcat','fstat','fedit'])$(id).value='';renderList()};
@@ -432,7 +513,11 @@ if(mode==='light'||mode==='dark')theme(mode);else paint();
 let saved;try{saved=localStorage.getItem('layout')}catch(e){}
 view(false);layout(saved==='rows'?'rows':'grid');render();
 return()=>{
+  if(reminderTimer!==null)window.clearInterval(reminderTimer);
+  if(reminderTransitionTimer!==null)window.clearTimeout(reminderTransitionTimer);
   document.removeEventListener('selectionchange',keep);
+  root.removeEventListener('input',syncDateField);
+  root.removeEventListener('change',syncDateField);
   sys.removeEventListener('change',paint);
   themeObserver.disconnect();
   statusPicker.destroy();

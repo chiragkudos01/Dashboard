@@ -63,6 +63,19 @@ test('JSON task storage loads, updates, and deletes tasks through the local API'
   assert.equal(storage.getTasks(), undefined);
 });
 
+test('JSON task storage does not require an optional status callback', async () => {
+  const server = mockTaskServer([{ id: 'existing', name: 'Existing' }]);
+  let loaded;
+
+  await connectTasks({
+    fetchImpl: server.fetchImpl,
+    storage: mockStorage(),
+    onTasks: tasks => { loaded = tasks }
+  });
+
+  assert.deepEqual(loaded, [{ id: 'existing', name: 'Existing' }]);
+});
+
 test('existing browser tasks are merged into JSON and removed only after migration succeeds', async () => {
   const server = mockTaskServer([{ id: 'existing', name: 'Server copy' }]);
   const storage = mockStorage([

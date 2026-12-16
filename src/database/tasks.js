@@ -64,7 +64,7 @@ export async function connectTasks({
     }
 
     if (legacy.exists) storage.removeItem(TASK_KEY);
-    onStatus('Tasks are saved in database/tasks.json.');
+    onStatus?.('Tasks are saved in database/tasks.json.');
     onTasks(tasks);
 
     return {
