@@ -55,7 +55,7 @@ In production, add the token directly to the host's secret settings and redeploy
 1. Provision a PostgreSQL database and add its connection string as `DATABASE_URL` in the Vercel project settings.
 2. Generate a random secret locally, then set the resulting value as `SESSION_SECRET` in Vercel. Use the same secret across all environments/instances that should share sessions; use at least 32 bytes of entropy.
 3. Configure the SMTP environment variables below if password recovery email is required.
-4. Deploy. Vercel builds the Vite frontend from `dist/` and routes `/api/*` to the serverless API function.
+4. Deploy. Vercel builds the Vite frontend from `dist/`. The `/api/:path*` rewrite sends API requests to the shared serverless handler while preserving the original API path for routing.
 5. To provision an administrator and/or the requested `chirag` member account, run `npm run create-admin -- <username> <email>` and `npm run create-account -- chirag chirag.yourdevexpert@gmail.com` in a private local terminal with `DATABASE_URL` pointing to the same database. Enter a new password of at least 12 characters at each hidden prompt.
 
 For example, generate a suitable secret locally with PowerShell:
