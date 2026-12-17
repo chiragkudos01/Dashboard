@@ -16,20 +16,18 @@
 <label for="name">Task name</label><input id="name" maxlength="120">
 <div class="two">
 <div><label for="cat">Project Category</label><div class="combo"><input id="cat" maxlength="40" autocomplete="off" placeholder="Choose a category or type a new one"><div class="menu" hidden></div></div></div>
-<div><label for="price">Quoted price (₹)</label><input id="price" type="number" min="0" step="any"></div>
+<div class="price-field"><label for="price">Quoted price (₹)</label><div class="price-input-row"><input id="price" type="number" min="0" step="any"><label class="paid-toggle"><input id="paid" type="checkbox"> Paid</label></div></div>
 <div><label for="duedate">Due date</label><span class="date-field empty"><input id="duedate" type="date" lang="en-GB"><span class="date-display" aria-hidden="true">dd/mm/yyyy</span></span></div>
 <div><label for="pstat">Project status</label><div class="status-picker" style="position:relative"><button id="pstat" type="button" value="Pending" aria-haspopup="menu" aria-expanded="false"><span class="status-current"></span><span aria-hidden="true">▾</span></button><div id="pstatMenu" class="menu" role="menu" hidden></div></div></div>
 </div>
 
 <label>Description</label>
-<div id="tools" role="toolbar" aria-label="Formatting"><button data-c="bold" aria-label="Bold"><b>B</b></button><button data-c="italic" aria-label="Italic"><i>I</i></button><button data-c="underline" aria-label="Underline"><u>U</u></button><button data-c="insertUnorderedList">• List</button><button data-c="insertOrderedList">1. List</button><button id="addlink">Link</button><button id="addimg">Image</button><button data-c="removeFormat">Clear format</button><input type="file" id="file" accept="image/*" hidden></div>
-<div class="bar" id="linkbox" hidden><input id="url" placeholder="https://" style="flex:1;width:auto"><button id="linkok">Insert link</button></div>
-<div id="ed" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Description"></div>
+<div class="rich-editor-shell"><div id="ed-tools"></div><div id="ed" class="rich-editor-content" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Project description" data-rich-editor data-form-project-editor data-placeholder="Write the details here…"></div></div>
 <div id="links"></div></div>
 <section id="fb"><hr id="sub-divider" hidden>
 <div class="sub-form" id="sform" hidden>
 <input id="stext" maxlength="150" placeholder="Subtask title" aria-label="Subtask title">
-<textarea id="sdesc" maxlength="3000" placeholder="Description" aria-label="Description"></textarea>
+<div class="rich-editor-shell"><div id="sdesc-tools"></div><div id="sdesc" class="rich-editor-content" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Subtask description" data-placeholder="Description" data-rich-editor data-sub-editor></div></div>
 <div class="sub-controls">
 <label class="sub-field" for="sdate"><span>Due date</span><span class="date-field empty"><input type="date" id="sdate" lang="en-GB" aria-label="Due date"><span class="date-display" aria-hidden="true">dd/mm/yyyy</span></span></label>
 <label class="sub-field" for="sstat"><span>Status</span><select id="sstat" aria-label="Status"><option value="">In progress</option><option value="1">Closed</option></select></label>
